@@ -1,27 +1,58 @@
 import pandas as pd
 import numpy as np
 import talib
-import requests
 import time
 from telegram import Bot
+import os
+from dotenv import load_dotenv
+from ib_insync import IB, Stock
 
-# Configuration
-POLL_INTERVAL = 15  # seconds
-TELEGRAM_BOT_TOKEN = 'YOUR_BOT_TOKEN'
-TELEGRAM_CHAT_ID = 'YOUR_CHAT_ID'
+load_dotenv()
 
-# Simulated stock data fetch function
-def fetch_stock_data(symbol):
-    # Placeholder for fetching data from an API or simulating data
-    # For now, return dummy data
-    data = {
-        'Close': np.random.normal(100, 10, 100),
-        'High': np.random.normal(105, 10, 100),
-        'Low': np.random.normal(95, 10, 100)
-    }
-    return pd.DataFrame(data)
+POLL_INTERVAL = int(os.getenv('POLL_INTERVAL', 15))
+TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
+TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID')
+IB_HOST = os.getenv('IB_HOST', '127.0.0.1')
+IB_PORT = int(os.getenv('IB_PORT', 7497))
+IB_CLIENT_ID = int(os.getenv('IB_CLIENT_ID', 1))
 
-# Calculate technical indicators
+# Connect to IB
+ib = IB()
+ib.connect(IB_HOST, IB_PORT, clientId=IB_CLIENT_ID)
+
+stock_list = ['AAPL', 'GOOGL']
+
+def set_stock_list(new_list):
+    global stock_list
+    stock_list = new_list
+
+def fetch_stock_data(symbol, mode='short'):
+    try:
+        contract = Stock(symbol, 'SMART', 'USD')
+        duration = '1 Y' if mode == 'long' else '3 M'
+        bar_size = '1 day' if mode == 'long' else '1 hour'
+        bars = ib.reqHistoricalData(
+            contract,
+            endDateTime='',
+            durationStr=duration,
+            barSizeSetting=bar_size,
+            whatToShow='TRADES',
+            useRTH=True,
+            formatDate=1
+        )
+        if bars:
+            data = {
+                'Close': [bar.close for bar in bars],
+                'High': [bar.high for bar in bars],
+                'Low': [bar.low for bar in bars]
+            }
+            return pd.DataFrame(data)
+        else:
+            return pd.DataFrame({'Close':[0], 'High':[0], 'Low':[0]})
+    except Exception as e:
+        print(f"Error fetching data for {symbol}: {e}")
+        return pd.DataFrame({'Close':[0], 'High':[0], 'Low':[0]})
+
 def calculate_indicators(data):
     data['EMA_20'] = talib.EMA(data['Close'], timeperiod=20)
     data['EMA_200'] = talib.EMA(data['Close'], timeperiod=200)
@@ -29,35 +60,31 @@ def calculate_indicators(data):
     data['ATR_14'] = talib.ATR(data['High'], data['Low'], data['Close'], timeperiod=14)
     return data
 
-# Define trading conditions
 def define_trading_conditions(data):
     data['Long_Entry'] = ((data['Close'] > data['EMA_200']) | (data['RSI_14'] > 55) | (data['ATR_14'] > 0.1))
     data['Long_Exit'] = ((data['Close'] < data['EMA_20']) | (data['RSI_14'] < 50) | (data['Close'] < (data['Close'].shift(1) - (data['ATR_14'] * 5))))
     return data
 
-# Send Telegram alert
 async def send_telegram_alert(message):
-    bot = Bot(token=TELEGRAM_BOT_TOKEN)
-    await bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
+    try:
+        bot = Bot(token=TELEGRAM_BOT_TOKEN)
+        await bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
+    except Exception as e:
+        print(f"Telegram alert failed: {e}")
 
-# Main trading loop
-def trading_loop(stock_list):
+def trading_loop():
+    import asyncio
     while True:
         for symbol in stock_list:
             data = fetch_stock_data(symbol)
             data = calculate_indicators(data)
             data = define_trading_conditions(data)
-            
-            # Check for entry/exit signals (simplified logic)
             latest_row = data.iloc[-1]
             if latest_row['Long_Entry']:
-                print(f'Buy signal for {symbol}')
-                # await send_telegram_alert(f'Buy signal for {symbol} at {latest_row["Close"]}')
+                asyncio.run(send_telegram_alert(f'Buy {symbol} at {latest_row["Close"]}'))
             elif latest_row['Long_Exit']:
-                print(f'Sell signal for {symbol}')
-                # await send_telegram_alert(f'Sell signal for {symbol} at {latest_row["Close"]}')
+                asyncio.run(send_telegram_alert(f'Sell {symbol} at {latest_row["Close"]}'))
         time.sleep(POLL_INTERVAL)
 
 if __name__ == '__main__':
-    stock_list = ['AAPL', 'GOOGL']  # Example list
-    trading_loop(stock_list)
+    trading_loop()

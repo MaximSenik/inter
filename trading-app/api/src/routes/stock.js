@@ -1,11 +1,14 @@
 const express = require('express');
 const router = express.Router();
-const stockController = require('../controllers/stockController');
+const { setStockList } = require('../../../engine/main');
 
-// Routes for stock management
-router.post('/add', stockController.addStock);
-router.get('/list', stockController.getStockList);
-router.delete('/:id', stockController.removeStock);
-router.get('/data/:symbol', stockController.getStockData);
+router.post('/set-list', (req, res) => {
+    const { list } = req.body;
+    if (!Array.isArray(list)) {
+        return res.status(400).json({ error: 'List must be an array of symbols' });
+    }
+    setStockList(list);
+    res.json({ message: 'Stock list updated', list });
+});
 
 module.exports = router;

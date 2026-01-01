@@ -1,4 +1,7 @@
 pandas
 numpy
+talib-binary
 requests
 python-telegram-bot
+ib_insync
+python-dotenv

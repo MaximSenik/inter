@@ -1,0 +1,28 @@
+services:
+  api:
+    build: ./api
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    volumes:
+      - ./api:/app
+    depends_on:
+      - engine
+
+  engine:
+    build: ./engine
+    volumes:
+      - ./engine:/app
+    environment:
+      - PYTHONUNBUFFERED=1
+
+  ui:
+    build: ./ui
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./ui:/app
+    depends_on:
+      - api
